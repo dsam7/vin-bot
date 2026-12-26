@@ -102,6 +102,50 @@ class ResponseHelper:
         response += "```"
         return response
 
+    def build_head_to_head_response(self, comparison: Dict[str, Any]) -> str:
+        players = comparison['players']
+        names = [self._clean_name(player['name']) for player in players]
+        total = len(comparison['sessions'])
+        width = max(12, *(len(name) + 2 for name in names))
+
+        def row(label: str, first: str, second: str) -> str:
+            return f"{label:18}{first:>{width}}{second:>{width}}\n"
+
+        def money(value: float) -> str:
+            return f"{'-' if value < 0 else '+'}${abs(value):.2f}"
+
+        response = f"# ⚔️ {names[0]} vs {names[1]}\n"
+        response += f"**Sessions together:** {total}\n\n```\n"
+        response += row("", *names)
+        response += row("Finished ahead", *(str(p['finished_ahead']) for p in players))
+        response += row("Total P/L", *(money(p['profit']) for p in players))
+        response += row("Hands", *(str(p['hands']) for p in players))
+        response += row("P/L per 100 hands", *(money(p['profit_per_100']) for p in players))
+        response += "```\n"
+
+        if comparison['ties']:
+            response += f"**Ties:** {comparison['ties']}\n"
+
+        streak = comparison['streak']
+        if streak['leader'] is None:
+            response += "**Current streak:** none, the last session was a tie\n"
+        else:
+            unit = "session" if streak['length'] == 1 else "sessions"
+            response += (
+                f"**Current streak:** {names[streak['leader']]} has finished ahead "
+                f"in the last {streak['length']} {unit}\n"
+            )
+
+        gap = comparison['biggest_gap']
+        if gap['leader'] is not None:
+            response += (
+                f"**Biggest gap:** {gap['session_date'][:10]}, {names[gap['leader']]} "
+                f"finished ${gap['amount']:.2f} ahead\n"
+            )
+
+        response += "\n*Compares results in shared sessions, not money won from each other.*"
+        return response
+
     def build_players_list_response(self, players: List[Dict[str, Any]]) -> str:
         response = "# 👥 Players in Database\n\n```\n"
         for i, row in enumerate(players, 1):

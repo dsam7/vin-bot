@@ -16,6 +16,7 @@ from helper.llmHelper import LLMHelper, LLMHelperError
 from helper.equityHelper import EquityHelper
 from helper.responseHelper import ResponseHelper
 from helper.sessionGraphHelper import SessionGraphHelper
+from helper.headToHeadHelper import HeadToHeadHelper
 
 from treys import Card, Evaluator, Deck
 
@@ -56,6 +57,7 @@ llm_helper = LLMHelper(gemini_client, models_to_try)
 equity_helper = EquityHelper()
 response_helper = ResponseHelper()
 session_graph_helper = SessionGraphHelper()
+head_to_head_helper = HeadToHeadHelper()
 
 @bot.event
 async def on_ready():
@@ -585,6 +587,58 @@ async def leaderboard_graph(interaction: discord.Interaction, limit: int = None)
     except Exception as e:
         await interaction.followup.send(
             f"❌ Error generating leaderboard graph: {str(e)}",
+            ephemeral=True
+        )
+
+
+@bot.tree.command(name="h2h", description="Compare two players over the sessions they both played")
+@app_commands.describe(player1="First player name", player2="Second player name")
+async def head_to_head(interaction: discord.Interaction, player1: str, player2: str):
+    """Compare two players and graph their running P/L in shared sessions."""
+
+    await interaction.response.defer()
+
+    try:
+        db = PokerStatsDB("poker_stats.db")
+        histories = [db.get_player_profit_history(name) for name in (player1, player2)]
+        db.close()
+
+        for name, history in zip((player1, player2), histories):
+            if not history:
+                await interaction.followup.send(
+                    f"❌ No historical data found for player: **{name}**\n"
+                    f"Names are case-sensitive. Use `/players` to see them.",
+                    ephemeral=True
+                )
+                return
+
+        first, second = histories
+        if set(first['all_aliases']) & set(second['all_aliases']):
+            await interaction.followup.send(
+                "❌ Pick two different players. Those names belong to the same player.",
+                ephemeral=True
+            )
+            return
+
+        comparison = head_to_head_helper.compare(first, second)
+        if not comparison:
+            await interaction.followup.send(
+                f"❌ **{first['canonical_name']}** and **{second['canonical_name']}** "
+                f"have no sessions together.",
+                ephemeral=True
+            )
+            return
+
+        response = response_helper.build_head_to_head_response(comparison)
+        image = session_graph_helper.render_head_to_head_graph(comparison)
+        await interaction.followup.send(
+            response,
+            file=discord.File(image, filename="h2h-graph.png")
+        )
+
+    except Exception as e:
+        await interaction.followup.send(
+            f"❌ Error comparing players: {str(e)}",
             ephemeral=True
         )
 
