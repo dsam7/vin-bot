@@ -248,8 +248,11 @@ class SessionGraphHelper:
             )
 
         ax.axhline(0, color="#0f172a", linewidth=1.0, alpha=0.7)
+        title = f"{names[0]} vs {names[1]}: Running P/L in Shared Sessions"
+        if comparison.get("filter_label"):
+            title += f"\n({comparison['filter_label']})"
         ax.set_title(
-            f"{names[0]} vs {names[1]}: Running P/L in Shared Sessions",
+            title,
             fontsize=16,
             fontweight="bold",
             pad=16,

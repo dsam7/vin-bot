@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 import asyncio
 import tempfile
 import re
+from datetime import datetime
 
 # import the poker parser, database
 from parser.parser import PokerLogParser
@@ -592,13 +593,42 @@ async def leaderboard_graph(interaction: discord.Interaction, limit: int = None)
 
 
 @bot.tree.command(name="h2h", description="Compare two players over the sessions they both played")
-@app_commands.describe(player1="First player name", player2="Second player name")
-async def head_to_head(interaction: discord.Interaction, player1: str, player2: str):
+@app_commands.describe(
+    player1="First player name",
+    player2="Second player name",
+    since="Optional start date, YYYY-MM-DD",
+    until="Optional end date, YYYY-MM-DD",
+    last="Optional: only the last N sessions they both played"
+)
+async def head_to_head(interaction: discord.Interaction,
+                       player1: str,
+                       player2: str,
+                       since: str = None,
+                       until: str = None,
+                       last: app_commands.Range[int, 1] = None):
     """Compare two players and graph their running P/L in shared sessions."""
 
     await interaction.response.defer()
 
     try:
+        dates = {}
+        for option, value in (("since", since), ("until", until)):
+            try:
+                dates[option] = datetime.strptime(value.strip(), "%Y-%m-%d").date() if value else None
+            except ValueError:
+                await interaction.followup.send(
+                    f"❌ `{option}` must be a date like `2026-09-01`.",
+                    ephemeral=True
+                )
+                return
+
+        if dates["since"] and dates["until"] and dates["since"] > dates["until"]:
+            await interaction.followup.send(
+                "❌ `since` can't be later than `until`.",
+                ephemeral=True
+            )
+            return
+
         db = PokerStatsDB("poker_stats.db")
         histories = [db.get_player_profit_history(name) for name in (player1, player2)]
         db.close()
@@ -620,11 +650,13 @@ async def head_to_head(interaction: discord.Interaction, player1: str, player2: 
             )
             return
 
-        comparison = head_to_head_helper.compare(first, second)
+        comparison = head_to_head_helper.compare(first, second, last=last, **dates)
         if not comparison:
+            filtered = (since or until) and head_to_head_helper.compare(first, second)
+            problem = "no sessions together in that date range" if filtered else "no sessions together"
             await interaction.followup.send(
                 f"❌ **{first['canonical_name']}** and **{second['canonical_name']}** "
-                f"have no sessions together.",
+                f"have {problem}.",
                 ephemeral=True
             )
             return

@@ -115,6 +115,8 @@ class ResponseHelper:
             return f"{'-' if value < 0 else '+'}${abs(value):.2f}"
 
         response = f"# ⚔️ {names[0]} vs {names[1]}\n"
+        if comparison['filter_label']:
+            response += f"**Filter:** {comparison['filter_label']}\n"
         response += f"**Sessions together:** {total}\n\n```\n"
         response += row("", *names)
         response += row("Finished ahead", *(str(p['finished_ahead']) for p in players))
@@ -127,12 +129,14 @@ class ResponseHelper:
             response += f"**Ties:** {comparison['ties']}\n"
 
         streak = comparison['streak']
+        # With an end date, the streak may no longer be the current one
+        streak_title = "Streak at end of range" if comparison['ends_early'] else "Current streak"
         if streak['leader'] is None:
-            response += "**Current streak:** none, the last session was a tie\n"
+            response += f"**{streak_title}:** none, the last session was a tie\n"
         else:
             unit = "session" if streak['length'] == 1 else "sessions"
             response += (
-                f"**Current streak:** {names[streak['leader']]} has finished ahead "
+                f"**{streak_title}:** {names[streak['leader']]} finished ahead "
                 f"in the last {streak['length']} {unit}\n"
             )
 

@@ -1,25 +1,42 @@
+from datetime import date
 from typing import Any, Dict, Optional
 
 
 class HeadToHeadHelper:
     """Compares two players over the saved sessions they both played."""
 
-    def compare(self, first: Dict[str, Any], second: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def compare(
+        self,
+        first: Dict[str, Any],
+        second: Dict[str, Any],
+        since: Optional[date] = None,
+        until: Optional[date] = None,
+        last: Optional[int] = None,
+    ) -> Optional[Dict[str, Any]]:
         """
         Build a head-to-head comparison from two player profit histories.
 
         Args:
             first: Result of PokerStatsDB.get_player_profit_history
             second: Result of PokerStatsDB.get_player_profit_history
+            since: Only count sessions dated on or after this day
+            until: Only count sessions dated on or before this day
+            last: Only count the most recent N sessions left after the date filters
 
         Returns:
-            Comparison dictionary, or None if the players share no sessions
+            Comparison dictionary, or None if no shared sessions match
         """
         first_sessions = self._totals_by_session(first)
         second_sessions = self._totals_by_session(second)
 
         # Histories are already chronological, so keep the first player's order
-        shared_ids = [session_id for session_id in first_sessions if session_id in second_sessions]
+        shared_ids = [
+            session_id for session_id, total in first_sessions.items()
+            if session_id in second_sessions
+            and self._in_range(total['session_date'], since, until)
+        ]
+        if last:
+            shared_ids = shared_ids[-last:]
         if not shared_ids:
             return None
 
@@ -62,6 +79,8 @@ class HeadToHeadHelper:
         biggest = max(reversed(sessions), key=self._gap)
 
         return {
+            'filter_label': self._filter_label(since, until, last),
+            'ends_early': until is not None,
             'players': players,
             'sessions': sessions,
             'ties': sum(1 for s in sessions if self._leader(s) is None),
@@ -72,6 +91,27 @@ class HeadToHeadHelper:
                 'session_date': biggest['session_date'],
             },
         }
+
+    def _in_range(self, session_date: str, since: Optional[date], until: Optional[date]) -> bool:
+        # Stored as "YYYY-MM-DD HH:MM:SS", so the first 10 characters sort as dates
+        day = session_date[:10]
+        if since and day < since.isoformat():
+            return False
+        if until and day > until.isoformat():
+            return False
+        return True
+
+    def _filter_label(self, since: Optional[date], until: Optional[date], last: Optional[int]) -> str:
+        parts = []
+        if since and until:
+            parts.append(f"{since.isoformat()} to {until.isoformat()}")
+        elif since:
+            parts.append(f"since {since.isoformat()}")
+        elif until:
+            parts.append(f"up to {until.isoformat()}")
+        if last:
+            parts.append(f"last {last} shared session{'' if last == 1 else 's'}")
+        return ", ".join(parts)
 
     def _totals_by_session(self, history: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
         """Sum rows per session, since aliases can give a player several."""
