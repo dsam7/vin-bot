@@ -598,7 +598,7 @@ async def leaderboard_graph(interaction: discord.Interaction, limit: int = None)
     player2="Second player name",
     since="Optional start date, YYYY-MM-DD",
     until="Optional end date, YYYY-MM-DD",
-    last="Optional: only the last N sessions they both played"
+    last="Optional: last N shared sessions (not with since or until)"
 )
 async def head_to_head(interaction: discord.Interaction,
                        player1: str,
@@ -609,6 +609,13 @@ async def head_to_head(interaction: discord.Interaction,
     """Compare two players and graph their running P/L in shared sessions."""
 
     await interaction.response.defer()
+
+    if last and (since or until):
+        await interaction.followup.send(
+            "❌ Use `last` on its own, without `since` or `until`.",
+            ephemeral=True
+        )
+        return
 
     try:
         dates = {}

@@ -21,7 +21,7 @@ class HeadToHeadHelper:
             second: Result of PokerStatsDB.get_player_profit_history
             since: Only count sessions dated on or after this day
             until: Only count sessions dated on or before this day
-            last: Only count the most recent N sessions left after the date filters
+            last: Only count the most recent N sessions (not combined with the dates)
 
         Returns:
             Comparison dictionary, or None if no shared sessions match
