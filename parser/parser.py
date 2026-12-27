@@ -102,6 +102,45 @@ class Hand:
         """Total amount collected by winners for this hand."""
         return sum(amount for _, amount in self.winners)
 
+    def is_complete(self) -> bool:
+        """False if the log ends before anyone collected the pot."""
+        return bool(self.winners)
+
+    def folded_streets(self) -> Dict[str, str]:
+        """Street on which each player who folded did so."""
+        return {player: street for player, action, street in self.actions if action == "fold"}
+
+    def showdown_players(self) -> List[str]:
+        """
+        Players still in the hand when it ended with two or more of them left.
+        Shown cards are ignored, since players can show after everyone folds.
+        """
+        folded = self.folded_streets()
+        remaining = [player for player in self.players if player not in folded]
+        if not self.is_complete() or len(remaining) < 2:
+            return []
+        return remaining
+
+    def heads_up(self) -> Tuple[List[str], Optional[str]]:
+        """
+        The last two players left in the pot, and the street on which it came
+        down to them ("preflop" if only two were dealt in). Returns ([], None)
+        if that never happened.
+        """
+        if not self.is_complete():
+            return [], None
+
+        remaining = list(self.players)
+        if len(remaining) == 2:
+            return remaining, "preflop"
+
+        for player, action, street in self.actions:
+            if action == "fold" and player in remaining:
+                remaining.remove(player)
+                if len(remaining) == 2:
+                    return remaining, street
+        return [], None
+
 
 class PokerLogParser:
     """Parse Poker Now CSV logs"""
