@@ -87,9 +87,13 @@ class PokerStatsDB:
                 board_cards TEXT,
                 shown_cards TEXT,
                 rare_hand_type TEXT,
+                folded_street TEXT,
+                reached_showdown INTEGER,
+                heads_up_street TEXT,
                 FOREIGN KEY (session_id) REFERENCES sessions(session_id)
             )
         """)
+        self._migrate_session_hands(cursor)
 
         # Create indexes for faster queries
         cursor.execute("""
@@ -106,6 +110,24 @@ class PokerStatsDB:
         """)
 
         self.conn.commit()
+
+    def _migrate_session_hands(self, cursor):
+        """
+        Add hand outcome columns to a session_hands table created without them.
+
+        Rows saved before this keep NULL in all three. reached_showdown is 0 or 1
+        whenever the outcome was recorded, so NULL there means "unknown".
+        """
+        cursor.execute("PRAGMA table_info(session_hands)")
+        existing = {row['name'] for row in cursor.fetchall()}
+
+        for column, column_type in (
+            ('folded_street', 'TEXT'),
+            ('reached_showdown', 'INTEGER'),
+            ('heads_up_street', 'TEXT'),
+        ):
+            if column not in existing:
+                cursor.execute(f"ALTER TABLE session_hands ADD COLUMN {column} {column_type}")
 
     def add_session(self, parser, discord_message_id: str = None,
                    uploaded_by: str = None, filename: str = None) -> int:
@@ -177,15 +199,27 @@ class PokerStatsDB:
     def _add_session_hands(self, cursor, session_id: int, parser):
         """Store normalized hand rows for hand-level history features."""
         for hand in parser.hands:
-            winners_by_player = {player_name: amount for player_name, amount in hand.winners}
+            # A player can collect more than once (side pots, run it twice)
+            winners_by_player = {}
+            for player_name, amount in hand.winners:
+                winners_by_player[player_name] = winners_by_player.get(player_name, 0.0) + amount
+
+            folded_streets = hand.folded_streets()
+            showdown_players = set(hand.showdown_players())
+            heads_up_players, heads_up_street = hand.heads_up()
             player_names = set(hand.stacks) | set(winners_by_player) | set(hand.shown_cards)
 
             for player_name in player_names:
+                reached_showdown = None
+                if hand.is_complete() and player_name in hand.stacks:
+                    reached_showdown = int(player_name in showdown_players)
+
                 cursor.execute("""
                     INSERT INTO session_hands (
                         session_id, hand_number, hand_id, hand_date, player_name,
-                        stack, pot_total, amount_won, board_cards, shown_cards
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        stack, pot_total, amount_won, board_cards, shown_cards,
+                        folded_street, reached_showdown, heads_up_street
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     session_id,
                     hand.hand_number,
@@ -196,7 +230,10 @@ class PokerStatsDB:
                     hand.pot_total(),
                     winners_by_player.get(player_name, 0.0),
                     ' '.join(hand.board_cards),
-                    ' '.join(hand.shown_cards.get(player_name, []))
+                    ' '.join(hand.shown_cards.get(player_name, [])),
+                    folded_streets.get(player_name),
+                    reached_showdown,
+                    heads_up_street if player_name in heads_up_players else None
                 ))
 
     def get_player_history(self, player_name: str) -> Dict:
