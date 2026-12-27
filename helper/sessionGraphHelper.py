@@ -7,6 +7,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter, MaxNLocator, StrMethodFormatter
 
+WHITE = "#ffffff"
+BLUE = "#2563eb"
+ORANGE = "#ea580c"
+NEAR_BLACK = "#0f172a"
+LIGHT_GRAY = "#d6dde5"
+FAINT_GRAY = "#eef2f6"
+MEDIUM_GRAY = "#9aa6b2"
+DARK_SLATE = "#334155"
+
 
 class SessionGraphHelper:
     """Builds stack progression charts from parsed Poker Now logs."""
@@ -230,10 +239,10 @@ class SessionGraphHelper:
         x_values = list(range(len(sessions) + 1))
 
         fig, ax = plt.subplots(figsize=(11, 6.5), dpi=160)
-        fig.patch.set_facecolor("#ffffff")
-        ax.set_facecolor("#ffffff")
+        fig.patch.set_facecolor(WHITE)
+        ax.set_facecolor(WHITE)
 
-        for index, color in enumerate(("#2563eb", "#ea580c")):
+        for index, color in enumerate((BLUE, ORANGE)):
             y_values = [0.0]
             for session in sessions:
                 y_values.append(y_values[-1] + session["profits"][index])
@@ -247,7 +256,7 @@ class SessionGraphHelper:
                 label=names[index],
             )
 
-        ax.axhline(0, color="#0f172a", linewidth=1.0, alpha=0.7)
+        ax.axhline(0, color=NEAR_BLACK, linewidth=1.0, alpha=0.7)
         title = f"{names[0]} vs {names[1]}: Running P/L in Shared Sessions"
         if comparison.get("filter_label"):
             title += f"\n({comparison['filter_label']})"
@@ -260,8 +269,8 @@ class SessionGraphHelper:
         ax.set_xlabel("Shared session", fontsize=12, labelpad=10)
         ax.set_ylabel("Running Profit / Loss", fontsize=12, labelpad=10)
         ax.yaxis.set_major_formatter(FuncFormatter(self._format_dollars))
-        ax.grid(axis="y", color="#d6dde5", linewidth=0.8, alpha=0.8)
-        ax.grid(axis="x", color="#eef2f6", linewidth=0.6, alpha=0.7)
+        ax.grid(axis="y", color=LIGHT_GRAY, linewidth=0.8, alpha=0.8)
+        ax.grid(axis="x", color=FAINT_GRAY, linewidth=0.6, alpha=0.7)
 
         tick_indexes = self._tick_indexes(len(sessions))
         ax.set_xticks([index + 1 for index in tick_indexes])
@@ -274,9 +283,9 @@ class SessionGraphHelper:
         for spine in ["top", "right"]:
             ax.spines[spine].set_visible(False)
         for spine in ["left", "bottom"]:
-            ax.spines[spine].set_color("#9aa6b2")
+            ax.spines[spine].set_color(MEDIUM_GRAY)
 
-        ax.tick_params(colors="#334155")
+        ax.tick_params(colors=DARK_SLATE)
         ax.legend(frameon=False, fontsize=11)
 
         buffer = BytesIO()
