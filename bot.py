@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 import asyncio
 import tempfile
 import re
+from datetime import datetime
 
 # import the poker parser, database
 from parser.parser import PokerLogParser
@@ -16,6 +17,7 @@ from helper.llmHelper import LLMHelper, LLMHelperError
 from helper.equityHelper import EquityHelper
 from helper.responseHelper import ResponseHelper
 from helper.sessionGraphHelper import SessionGraphHelper
+from helper.headToHeadHelper import HeadToHeadHelper
 
 from treys import Card, Evaluator, Deck
 
@@ -56,6 +58,7 @@ llm_helper = LLMHelper(gemini_client, models_to_try)
 equity_helper = EquityHelper()
 response_helper = ResponseHelper()
 session_graph_helper = SessionGraphHelper()
+head_to_head_helper = HeadToHeadHelper()
 
 @bot.event
 async def on_ready():
@@ -585,6 +588,96 @@ async def leaderboard_graph(interaction: discord.Interaction, limit: int = None)
     except Exception as e:
         await interaction.followup.send(
             f"❌ Error generating leaderboard graph: {str(e)}",
+            ephemeral=True
+        )
+
+
+@bot.tree.command(name="h2h", description="Compare two players over the sessions they both played")
+@app_commands.describe(
+    player1="First player name",
+    player2="Second player name",
+    since="Optional start date, YYYY-MM-DD",
+    until="Optional end date, YYYY-MM-DD",
+    last="Optional: last N shared sessions (not with since or until)"
+)
+async def head_to_head(interaction: discord.Interaction,
+                       player1: str,
+                       player2: str,
+                       since: str = None,
+                       until: str = None,
+                       last: app_commands.Range[int, 1] = None):
+    """Compare two players and graph their running P/L in shared sessions."""
+
+    await interaction.response.defer()
+
+    if last and (since or until):
+        await interaction.followup.send(
+            "❌ Use `last` on its own, without `since` or `until`.",
+            ephemeral=True
+        )
+        return
+
+    try:
+        dates = {}
+        for option, value in (("since", since), ("until", until)):
+            try:
+                dates[option] = datetime.strptime(value.strip(), "%Y-%m-%d").date() if value else None
+            except ValueError:
+                await interaction.followup.send(
+                    f"❌ `{option}` must be a date like `2026-09-01`.",
+                    ephemeral=True
+                )
+                return
+
+        if dates["since"] and dates["until"] and dates["since"] > dates["until"]:
+            await interaction.followup.send(
+                "❌ `since` can't be later than `until`.",
+                ephemeral=True
+            )
+            return
+
+        db = PokerStatsDB("poker_stats.db")
+        histories = [db.get_player_profit_history(name) for name in (player1, player2)]
+        db.close()
+
+        for name, history in zip((player1, player2), histories):
+            if not history:
+                await interaction.followup.send(
+                    f"❌ No historical data found for player: **{name}**\n"
+                    f"Names are case-sensitive. Use `/players` to see them.",
+                    ephemeral=True
+                )
+                return
+
+        first, second = histories
+        if set(first['all_aliases']) & set(second['all_aliases']):
+            await interaction.followup.send(
+                "❌ Pick two different players. Those names belong to the same player.",
+                ephemeral=True
+            )
+            return
+
+        comparison = head_to_head_helper.compare(first, second, last=last, **dates)
+        if not comparison:
+            filtered = (since or until) and head_to_head_helper.compare(first, second)
+            problem = "no sessions together in that date range" if filtered else "no sessions together"
+            await interaction.followup.send(
+                f"❌ **{first['canonical_name']}** and **{second['canonical_name']}** "
+                f"have {problem}.",
+                ephemeral=True
+            )
+            return
+
+        response = response_helper.build_head_to_head_response(comparison)
+        image = session_graph_helper.render_head_to_head_graph(comparison)
+        await interaction.followup.send(
+            response,
+            file=discord.File(image, filename="h2h-graph.png")
+        )
+
+    except Exception as e:
+        await interaction.followup.send(
+            f"❌ Error comparing players: {str(e)}",
             ephemeral=True
         )
 

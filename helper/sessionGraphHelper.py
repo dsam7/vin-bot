@@ -7,6 +7,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter, MaxNLocator, StrMethodFormatter
 
+WHITE = "#ffffff"
+BLUE = "#2563eb"
+ORANGE = "#ea580c"
+NEAR_BLACK = "#0f172a"
+LIGHT_GRAY = "#d6dde5"
+FAINT_GRAY = "#eef2f6"
+MEDIUM_GRAY = "#9aa6b2"
+DARK_SLATE = "#334155"
+
 
 class SessionGraphHelper:
     """Builds stack progression charts from parsed Poker Now logs."""
@@ -213,6 +222,71 @@ class SessionGraphHelper:
             fontsize=8.5,
             ncol=legend_columns,
         )
+
+        buffer = BytesIO()
+        fig.savefig(buffer, format="png", bbox_inches="tight", facecolor=fig.get_facecolor())
+        plt.close(fig)
+        buffer.seek(0)
+        return buffer
+
+    def render_head_to_head_graph(self, comparison: Dict[str, Any]) -> BytesIO:
+        sessions = comparison.get("sessions", [])
+        if not sessions:
+            raise ValueError("No shared sessions to graph.")
+
+        names = [self._clean_name(player["name"]) for player in comparison["players"]]
+        # Start both lines at $0 so a single shared session still draws a line
+        x_values = list(range(len(sessions) + 1))
+
+        fig, ax = plt.subplots(figsize=(11, 6.5), dpi=160)
+        fig.patch.set_facecolor(WHITE)
+        ax.set_facecolor(WHITE)
+
+        for index, color in enumerate((BLUE, ORANGE)):
+            y_values = [0.0]
+            for session in sessions:
+                y_values.append(y_values[-1] + session["profits"][index])
+            ax.plot(
+                x_values,
+                y_values,
+                color=color,
+                linewidth=2.2,
+                marker="o",
+                markersize=4,
+                label=names[index],
+            )
+
+        ax.axhline(0, color=NEAR_BLACK, linewidth=1.0, alpha=0.7)
+        title = f"{names[0]} vs {names[1]}: Running P/L in Shared Sessions"
+        if comparison.get("filter_label"):
+            title += f"\n({comparison['filter_label']})"
+        ax.set_title(
+            title,
+            fontsize=16,
+            fontweight="bold",
+            pad=16,
+        )
+        ax.set_xlabel("Shared session", fontsize=12, labelpad=10)
+        ax.set_ylabel("Running Profit / Loss", fontsize=12, labelpad=10)
+        ax.yaxis.set_major_formatter(FuncFormatter(self._format_dollars))
+        ax.grid(axis="y", color=LIGHT_GRAY, linewidth=0.8, alpha=0.8)
+        ax.grid(axis="x", color=FAINT_GRAY, linewidth=0.6, alpha=0.7)
+
+        tick_indexes = self._tick_indexes(len(sessions))
+        ax.set_xticks([index + 1 for index in tick_indexes])
+        ax.set_xticklabels(
+            [self._session_label(sessions[index]) for index in tick_indexes],
+            rotation=35,
+            ha="right",
+        )
+
+        for spine in ["top", "right"]:
+            ax.spines[spine].set_visible(False)
+        for spine in ["left", "bottom"]:
+            ax.spines[spine].set_color(MEDIUM_GRAY)
+
+        ax.tick_params(colors=DARK_SLATE)
+        ax.legend(frameon=False, fontsize=11)
 
         buffer = BytesIO()
         fig.savefig(buffer, format="png", bbox_inches="tight", facecolor=fig.get_facecolor())
